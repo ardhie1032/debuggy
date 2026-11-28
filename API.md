@@ -1,0 +1,278 @@
+# API Reference: @en32/debuggy
+
+All functions start with an early-return guard: in production they do nothing and
+`debuggy(...)(value)` returns `value` unchanged.
+
+## `debuggy(label, ...)`
+
+```ts
+debuggy(label: string): Passthrough
+debuggy(label: string, options: DebuggyOptions): Passthrough
+debuggy(label: string, template: string | TemplateFn, options?: DebuggyOptions): Passthrough
+
+interface Passthrough {
+  (): void;                  // label only
+  <V>(value: V): V;          // log the value and pass it through
+}
+```
+
+The second argument is told apart at runtime: `string` = registered template
+name, `function` = inline template, `object` = options.
+
+Evaluation order for `debuggy(label)(expr)`:
+
+1. `debuggy(label)` runs: mode guard, label parse (cached), tag filter, option and
+   template resolution, stack capture, scope lookup, timer start.
+2. `expr` is evaluated.
+3. The returned function receives the value and applies the Promise/thenable policy.
+
+The duration therefore includes the evaluation of `expr`. If the returned function
+is used more than once, the first use is measured from step 1 and later uses from
+their own call.
+
+### Return value
+
+| Input                              | Returns                         |
+| ---------------------------------- | ------------------------------- |
+| No argument (`debuggy(label)()`)   | `undefined` (label-only entry, see below) |
+| Non-thenable                       | the same value                  |
+| Native Promise                     | a derived Promise               |
+| Thenable, `thenable: "skip"`       | the same object                 |
+| Thenable, `thenable: "wrap"`       | a Proxy over the object (or the same object if wrapping is impossible) |
+| Thenable, `thenable: "observe"`    | the same object                 |
+| Production / tag filtered out      | the same value                  |
+
+### Label-only calls
+
+`debuggy(label)()` logs the label, call site and scope without a value. The
+returned function tells the two forms apart by the number of arguments, so
+`debuggy(label)(undefined)` is a normal entry whose result is `undefined`.
+
+| Output / API                | Label-only behavior                                                |
+| --------------------------- | ------------------------------------------------------------------ |
+| `pretty`, `compact`         | no `status`, `time` or `result`                                    |
+| `json`                      | no `result`, `resultType`, `resultCount`; `status` and `durationMs` stay |
+| `logger` (`DebuggyEntry`)   | no `result`, `resultType`, `resultCount`                           |
+| `%t %j %J %o %O %s`         | empty text                                                         |
+| `%c`, `%k`                  | `-`                                                                |
+| `TemplateContext`           | `hasResult === false`, `result === undefined`                      |
+
+The status is `"sync"` and the measured duration is not meaningful. In
+production the call does nothing and returns `undefined`.
+
+## Labels
+
+```
+[TAG1][TAG2] title with %placeholders and <hy>styles<0>
+```
+
+| Part                 | Meaning                                                     |
+| -------------------- | ----------------------------------------------------------- |
+| `[TAG]`              | leading tag blocks, used by the filter                      |
+| `%t %j %J %o %O %s`  | result renderers                                            |
+| `%x %v %p ...`       | meta placeholders (replace the layout), see the README      |
+| `<codes>`            | style markup, e.g. `<hy>`, `<r>`, `<0>`                     |
+| `%%`, `<<`           | literal `%` and `<`                                         |
+
+Style codes (`StyleCode`): `0` reset, `h` bold, `d` dim, `u` underline;
+foreground `k r g y b m c w`; background `K R G Y B M C W`.
+
+Style markup is parsed once per label (cached) and only in the title. It is
+removed, and no escape code is written, when colors are disabled. It never
+counts as a placeholder, so it does not change template precedence. A text that
+starts with `<` but is not a valid style tag (`Array<string>`) is literal.
+
+## Filter
+
+| Function                         | Description                                                  |
+| -------------------------------- | ------------------------------------------------------------ |
+| `debuggy.enable(tags?)`          | Replace the filter. No argument = `"*"`. `""` / `[]` = disable |
+| `debuggy.enable.add(tags)`       | Add patterns (union, no duplicates). Empty input is a no-op  |
+| `debuggy.disable()`              | Empty filter: no tag is active                               |
+| `debuggy.reset()`                | Restore the filter from `DEBUGGY` (or `*` when unset)        |
+| `debuggy.enabled(tag)`           | Whether a single tag is currently active                     |
+
+`tags` is a string (comma or whitespace separated) or an array. Pattern syntax:
+
+| Pattern  | Meaning                                         |
+| -------- | ----------------------------------------------- |
+| `SQL`    | exact tag (case-insensitive)                    |
+| `HTTP:*` | wildcard                                        |
+| `*`      | everything, including untagged labels           |
+| `-SQL`   | exclusion, always wins; exclusion-only = `*,-X` |
+
+A label with several tags is active when any tag matches and none is excluded.
+Filter changes are not applied in production and never switch the mode on.
+
+## Scopes
+
+| Function                          | Description                                                      |
+| --------------------------------- | ---------------------------------------------------------------- |
+| `debuggy.scope(name, fn)`         | Runs `fn` in a named scope and returns its result                |
+
+```ts
+scope<R>(name: string, fn: () => R): R
+```
+
+The name is kept in an `AsyncLocalStorage` (Node.js and Bun), so it follows async
+continuations and does not depend on stack parsing. It is read synchronously inside
+`debuggy(label)`. The innermost scope wins. Entries report it as `ctx.scope` /
+`entry.scope`, and `%n` prefers it over the stack-derived function name. In
+production `scope()` calls `fn` and nothing else.
+
+## Templates
+
+| Function                         | Description                                           |
+| -------------------------------- | ----------------------------------------------------- |
+| `debuggy.template.add(name, fn)` | Register (overwrites an existing name)                |
+| `debuggy.template.set(name)`     | Set the default template (resolved lazily)            |
+| `debuggy.template.clear()`       | Clear the default template                            |
+| `debuggy.template.remove(name)`  | Remove a template                                     |
+| `debuggy.template.has(name)`     | Whether a template is registered                      |
+
+An unknown template name produces a single warning on stderr and is then ignored
+(the label's placeholders apply).
+
+### Template precedence
+
+1. Template argument (`debuggy(label, template)`).
+2. Placeholders in the label.
+3. `options.template` (per call > `create()` > `configure()`).
+4. Global default template (`template.set`).
+5. Built-in layout.
+
+The registry and `template.set` are global per process. `options.template` (a
+registered name or an inline function) gives one instance its own default
+template without affecting other instances.
+
+### Ready-made templates (`@en32/debuggy/templates`)
+
+| Export                       | Type                                   |
+| ---------------------------- | -------------------------------------- |
+| `Minimal`, `Timing`, `Table`, `Json`, `Label`, `Location`, `Expression`, `ErrorsOnly`, `Classic`, `Hash`, `Banner`, `Warning`, `Danger`, `Debug`, `Info` | `TemplateFn` |
+| `highlight(style, layout?)`  | `(style: string, layout?: "hash" \| "classic") => TemplateFn`; `style` = letters of a `<...>` markup, e.g. `"Yk"` |
+| `level(name)`                | `(name: string) => TemplateFn`, prefixes the title with `name:` |
+| `compose(...templates)`      | `(...templates: TemplateFn[]) => TemplateFn` |
+| `templates`                  | `Record<string, TemplateFn>`, lower-case registration names |
+
+`Label` writes the title and call site on one line and never prints the value.
+Each one writes through `ctx.write()` and escapes dynamic text before applying
+style markup. For label-only entries (`hasResult === false`), the templates that
+print a value (and `Minimal`, `Classic`, `Hash` and their variants) skip the
+value and the duration. `Timing` reads `slowMs`, `ErrorsOnly` reads `stack`, and `Expression`
+needs source reading. Templates only run in development mode, like everything else.
+
+### `TemplateContext`
+
+| Field                                   | Notes                                              |
+| --------------------------------------- | -------------------------------------------------- |
+| `label`, `tags`, `title`                | `label` is the original string; `title` has placeholders and style markup removed |
+| `styledTitle`                           | `title` with style markup applied; plain text when colors are off |
+| `at`, `file`, `line`, `column`          | call site                                          |
+| `fn`                                    | name of the nearest caller frame, e.g. `UserService.list`; `<anonymous>` when the caller has no name |
+| `scope`                                 | innermost `debuggy.scope()` name, if any           |
+| `expr`, `variable`                      | lazy; read the source on first access              |
+| `status`                                | `"sync" \| "resolved" \| "rejected" \| "thenable"` |
+| `durationMs`, `timestamp`               |                                                    |
+| `result`, `error`                       |                                                    |
+| `hasResult`                             | `false` when called as `debuggy(label)()`          |
+| `type`, `count`                         | lazy; same as `%k` / `%c`                          |
+| `memoryDeltaBytes`                      | only when memory capture is active                 |
+| `options`                               | resolved, frozen options                           |
+| `fmt.table / fmt.json / fmt.inspect`    | built-in renderers                                 |
+| `fmt.escapeStyle(text)`                 | escapes `<` so dynamic text is not read as markup  |
+| `style(markup)`                         | applies style markup; markup is removed when colors are off |
+| `write(...lines)`                       | writes to stderr with the colored tag prefix; does **not** parse style markup |
+
+Templates run when the value settles.
+
+## Configuration
+
+```ts
+debuggy.configure(options: Partial<GlobalOptions>): void
+debuggy.create<T extends string = string, Req extends boolean = false>(
+  defaults?: DebuggyOptions,
+): TypedDebuggy<T, Req>
+```
+
+`create()` returns a new function with its own default options and type-level tag
+list. The filter and the template registry stay global per process; the
+`template` option gives the instance its own default template. In production it
+returns the root `debuggy`.
+
+### `DebuggyOptions`
+
+See the options table in the [README](./README.md#options).
+
+### `logger` and `DebuggyEntry`
+
+```ts
+interface DebuggyEntry {
+  label: string; tags: string[]; title: string;
+  expression?: string; variable?: string;      // lazy getters
+  file?: string; line?: number; column?: number; function?: string;
+  scope?: string;                              // innermost debuggy.scope()
+  status: Status; durationMs: number;
+  result?: unknown; resultType?: string; resultCount?: number;
+  error?: unknown; timestamp?: string; memoryDeltaBytes?: number;
+}
+```
+
+When `logger` is set it is called for every entry and the built-in stderr output
+is suppressed. A template, if one applies, still runs.
+
+## Output formats
+
+| Format    | Output                                             |
+| --------- | -------------------------------------------------- |
+| `pretty`  | tree layout (default)                              |
+| `compact` | one line: `[TAG] title at=… in=… status 1.2ms result=…` |
+| `json`    | one JSON object per line (NDJSON)                  |
+
+A label with meta placeholders replaces the `pretty` and `compact` layouts.
+`pretty` and `compact` apply the title's style markup when colors are enabled.
+`json` always emits the structured entry, never contains escape codes, and keeps
+the original `label` string. A template, when used, controls its own output.
+
+## Source extraction (`source`)
+
+| Value    | Behavior                                                         |
+| -------- | ---------------------------------------------------------------- |
+| `"auto"` | read lazily, only when `%x`/`%v`/`ctx.expr`/`entry.expression` is used |
+| `true`   | read eagerly and show `expr` / `var` in the default layout       |
+| `false`  | never read; `%x`, `%v`, `ctx.expr` are empty / `undefined`       |
+
+The call-site text must have the curried shape `name(...)(...)`. The position from
+the stack is verified against the source; when it does not match, the same line is
+searched for the nearest curried call. If none is found, nothing is extracted and one
+warning per file is written to stderr (bundled code without source maps, stale files
+after hot reload).
+
+## Global registration (`@en32/debuggy/global`)
+
+```ts
+import "@en32/debuggy/global";
+```
+
+Side-effect-only entry. It assigns the default `debuggy` instance to
+`globalThis.debuggy` and declares `var debuggy: typeof debuggy` in the global
+scope, so the identifier type-checks in every file of the program without an
+import. It has no exports. In production the instance is the same no-op as the
+regular import. The module is listed in `sideEffects`, so bundlers keep it.
+
+## Types
+
+| Type                              | Purpose                                   |
+| --------------------------------- | ----------------------------------------- |
+| `TagRegistry`                     | augmentable global tag list               |
+| `DebuggyConfig`                   | augmentable global config (`requireTag`)  |
+| `TypedDebuggy<T, Req>`            | type of `debuggy` / `create()` results    |
+| `ValidateLabel`, `ValidateList`   | literal label / filter validation         |
+| `TemplateFn`, `TemplateContext`   | template types                            |
+| `Passthrough`                     | function returned by `debuggy(label)`: `(): void` and `<V>(value: V): V` |
+| `StyleCode`                       | letters allowed inside `<...>` style markup |
+| `DebuggyOptions`, `ResolvedOptions`, `GlobalOptions` | options                |
+| `DebuggyEntry`                    | logger entry                              |
+
+`@en32/debuggy/types` exposes the same declarations and can also be used as the
+target of `declare module` augmentation.

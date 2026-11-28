@@ -1,0 +1,55 @@
+{
+  "name": "@en32/debuggy",
+  "version": "3.1.0",
+  "description": "Wrap any expression, log contextual debug info, and pass the original value through. Zero dependencies, Node.js and Bun, shipped as TypeScript source.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/enix1032/debuggy.git"
+  },
+  "homepage": "https://github.com/enix1032/debuggy#readme",
+  "bugs": {
+    "url": "https://github.com/enix1032/debuggy/issues"
+  },
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/types.ts",
+    "./templates": "./src/templates/index.ts",
+    "./global": "./src/global.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "API.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "sideEffects": [
+    "./src/global.ts"
+  ],
+  "engines": {
+    "node": ">=20",
+    "bun": ">=1.4.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "debug",
+    "log",
+    "passthrough",
+    "typescript",
+    "bun",
+    "node"
+  ],
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "typescript": "^5.9.3"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

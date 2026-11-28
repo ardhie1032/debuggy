@@ -1,0 +1,388 @@
+/**
+ * Type definitions for `@en32/debuggy`.
+ *
+ * This module contains no runtime code.
+ */
+
+// ---------------------------------------------------------------------------
+// Basic unions
+// ---------------------------------------------------------------------------
+
+/** Final status of a debugged value. */
+export type Status = "sync" | "resolved" | "rejected" | "thenable";
+
+/** How source text (expression / variable) is read. */
+export type SourceMode = boolean | "auto";
+
+/** Policy for non-native thenables (Knex, Mongoose Query, Prisma, ...). */
+export type ThenableMode = "skip" | "wrap" | "observe";
+
+/** Output format of a log entry. */
+export type OutputFormat = "pretty" | "compact" | "json";
+
+/** Result renderer placeholders: `%t %j %J %o %O %s`. */
+export type ResultCode = "t" | "j" | "J" | "o" | "O" | "s";
+
+/**
+ * Style codes used inside `<...>` markup, e.g. `<hy>Warning<0>`.
+ *
+ * - Attributes: `0` reset, `h` bold, `d` dim, `u` underline.
+ * - Foreground (lowercase): `k` black, `r` red, `g` green, `y` yellow,
+ *   `b` blue, `m` magenta, `c` cyan, `w` white.
+ * - Background (uppercase): `K R G Y B M C W`, same colors as above.
+ */
+export type StyleCode =
+  | "0" | "h" | "d" | "u"
+  | "k" | "r" | "g" | "y" | "b" | "m" | "c" | "w"
+  | "K" | "R" | "G" | "Y" | "B" | "M" | "C" | "W";
+
+/** Meta placeholders: `%x %v %p %f %l %n %e %S %T %g %m %c %k`. */
+export type MetaCode =
+  | "x" | "v" | "p" | "f" | "l" | "n" | "e" | "S" | "T" | "g" | "m" | "c" | "k";
+
+// ---------------------------------------------------------------------------
+// Options
+// ---------------------------------------------------------------------------
+
+/** Per-call / per-instance / global options. */
+export interface DebuggyOptions {
+  /** Source reading mode. Default `"auto"` (lazy). */
+  source?: SourceMode;
+  /** Non-native thenable policy. Default `"skip"`. */
+  thenable?: ThenableMode;
+  /** Inspect depth used by `%o`. Default `2`. */
+  depth?: number;
+  /** Maximum rendered result length in characters. Default `2000`. */
+  maxLength?: number;
+  /** Maximum number of rows rendered by `%t`. Default `50`. */
+  maxRows?: number;
+  /** Output format. Default `"pretty"`. */
+  format?: OutputFormat;
+  /** Include a timestamp row in the default layout / entry. */
+  timestamp?: boolean;
+  /** Capture heap delta (enabled automatically when `%m` is used). */
+  memory?: boolean;
+  /** Show the result. Default `true`. */
+  result?: boolean;
+  /** Show the stack of rejected errors. */
+  stack?: boolean;
+  /** Mark entries slower than this many milliseconds as SLOW. */
+  slowMs?: number;
+  /** Receives every entry. When set, built-in output is suppressed. */
+  logger?: (entry: DebuggyEntry) => void;
+  /**
+   * Default template of an instance or a call: a registered name or an inline
+   * function. It ranks below the template argument and below labels with
+   * placeholders, and above the global default (`debuggy.template.set`).
+   * Unlike `template.set`, it never affects other instances.
+   */
+  template?: string | TemplateFn;
+}
+
+/** Options accepted by `debuggy.configure()`. */
+export type GlobalOptions = DebuggyOptions;
+
+/** Options after all layers are merged. */
+export interface ResolvedOptions {
+  source: SourceMode;
+  thenable: ThenableMode;
+  depth: number;
+  maxLength: number;
+  maxRows: number;
+  format: OutputFormat;
+  timestamp: boolean;
+  memory: boolean;
+  result: boolean;
+  stack: boolean;
+  slowMs?: number;
+  logger?: (entry: DebuggyEntry) => void;
+  template?: string | TemplateFn;
+}
+
+// ---------------------------------------------------------------------------
+// Templates, context and entries
+// ---------------------------------------------------------------------------
+
+/** Context passed to custom templates. */
+export interface TemplateContext {
+  /** Original label. */
+  label: string;
+  tags: string[];
+  /** Title with placeholders and style markup removed (always plain text). */
+  title: string;
+  /**
+   * Title with its style markup applied. Contains ANSI escape codes only when
+   * colors are enabled; otherwise it equals `title`.
+   */
+  styledTitle: string;
+  /** `"src/services/user.ts:42:19"` */
+  at?: string;
+  file?: string;
+  line?: number;
+  column?: number;
+  /** `"UserService.list"` or `"UserService.list › <anonymous>"`. */
+  fn?: string;
+  /** Name given by the innermost active `debuggy.scope()`, if any. */
+  scope?: string;
+  /** Lazy: reads the source file on first access (unless `source: false`). */
+  expr?: string;
+  /** Lazy: same as `expr`. */
+  variable?: string;
+  status: Status;
+  durationMs: number;
+  result?: unknown;
+  error?: unknown;
+  /**
+   * `false` when the wrapper was called without a value: `debuggy(label)()`.
+   * `debuggy(label)(undefined)` passes a value, so it is `true`.
+   */
+  hasResult: boolean;
+  /** Same as `%k` (lazy). */
+  type?: string;
+  /** Same as `%c` (lazy). */
+  count?: number;
+  /** Only set when memory capture is active. */
+  memoryDeltaBytes?: number;
+  timestamp: string;
+  options: Readonly<ResolvedOptions>;
+
+  /** Built-in renderers. */
+  fmt: {
+    table(value: unknown): string;
+    json(value: unknown, pretty?: boolean): string;
+    inspect(value: unknown, depth?: number | null): string;
+    /** Escapes `<` so dynamic text is not read as style markup by `style()`. */
+    escapeStyle(text: string): string;
+  };
+
+  /**
+   * Applies style markup (`"<hy>Warning<0>"`) to `markup`. The markup is removed
+   * when colors are disabled. `write()` never parses markup; call this explicitly.
+   */
+  style(markup: string): string;
+
+  /** Writes to the debuggy output stream (stderr) with a consistent tag prefix. */
+  write(...lines: string[]): void;
+}
+
+/** A template function. */
+export type TemplateFn = (ctx: TemplateContext) => void;
+
+/** Structured entry given to `logger` and used by the `json` format. */
+export interface DebuggyEntry {
+  label: string;
+  tags: string[];
+  title: string;
+  /** Lazy getter, depends on the `source` mode. */
+  expression?: string;
+  /** Lazy getter, depends on the `source` mode. */
+  variable?: string;
+  file?: string;
+  line?: number;
+  column?: number;
+  function?: string;
+  /** Name given by the innermost active `debuggy.scope()`, if any. */
+  scope?: string;
+  status: Status;
+  durationMs: number;
+  result?: unknown;
+  resultType?: string;
+  resultCount?: number;
+  error?: unknown;
+  timestamp?: string;
+  memoryDeltaBytes?: number;
+}
+
+/** Template registry API. */
+export interface TemplateApi {
+  add(name: string, fn: TemplateFn): void;
+  set(name: string): void;
+  clear(): void;
+  remove(name: string): void;
+  has(name: string): boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Compile-time tag validation (optional)
+// ---------------------------------------------------------------------------
+
+/**
+ * Global tag registry. Augment it to get compile-time validation:
+ *
+ * ```ts
+ * declare module "@en32/debuggy" {
+ *   interface TagRegistry { SQL: true; POST: true }
+ * }
+ * ```
+ */
+export interface TagRegistry {}
+
+/** Global config. Augment with `requireTag: true` to require tagged labels. */
+export interface DebuggyConfig {}
+
+export type RegisteredTag = [keyof TagRegistry] extends [never]
+  ? string
+  : Extract<keyof TagRegistry, string>;
+
+export type RequireTagDefault = DebuggyConfig extends { requireTag: true } ? true : false;
+
+/** Validates the leading `[TAG]` blocks of a literal label. */
+export type ValidateLabel<
+  L extends string,
+  T extends string,
+  Req extends boolean,
+  Orig extends string = L,
+> = string extends L
+  ? Orig
+  : L extends `[${infer Tag}]${infer Rest}`
+    ? Tag extends T
+      ? Rest extends `[${string}`
+        ? ValidateLabel<Rest, T, Req, Orig>
+        : Orig
+      : never
+    : Req extends true
+      ? never
+      : Orig;
+
+export type TagPattern<T extends string> =
+  | T
+  | `-${T}`
+  | "*"
+  | `${string}*`
+  | `-${string}*`;
+
+type Trim<S extends string> = S extends ` ${infer R}`
+  ? Trim<R>
+  : S extends `${infer R} `
+    ? Trim<R>
+    : S;
+
+/** Validates a comma separated filter string such as `"SQL, -POST"`. */
+export type ValidateList<
+  S extends string,
+  T extends string,
+  Orig extends string = S,
+> = string extends S
+  ? Orig
+  : S extends `${infer Head},${infer Tail}`
+    ? Trim<Head> extends TagPattern<T>
+      ? ValidateList<Tail, T, Orig>
+      : never
+    : Trim<S> extends TagPattern<T>
+      ? Orig
+      : never;
+
+/**
+ * Function returned by `debuggy(label)`. With a value it logs and returns that
+ * value; without one (`debuggy(label)()`) it logs the label only.
+ */
+export interface Passthrough {
+  (): void;
+  <V>(value: V): V;
+}
+
+export interface EnableFn<T extends string> {
+  <S extends string>(tags?: (S & ValidateList<S, T>) | readonly TagPattern<T>[]): void;
+  add<S extends string>(tags: (S & ValidateList<S, T>) | readonly TagPattern<T>[]): void;
+}
+
+/** The public `debuggy` function type. */
+export interface TypedDebuggy<
+  T extends string = RegisteredTag,
+  Req extends boolean = RequireTagDefault,
+> {
+  <L extends string>(label: L & ValidateLabel<L, T, Req>, options?: DebuggyOptions): Passthrough;
+  <L extends string>(
+    label: L & ValidateLabel<L, T, Req>,
+    template: string | TemplateFn,
+    options?: DebuggyOptions,
+  ): Passthrough;
+
+  enable: EnableFn<T>;
+  disable(): void;
+  reset(): void;
+  enabled(tag: T): boolean;
+  template: TemplateApi;
+  configure(options: Partial<GlobalOptions>): void;
+  /**
+   * Runs `fn` inside a named scope that follows async continuations
+   * (`AsyncLocalStorage`). Entries created inside report the name as `scope`
+   * and `%n`. In production it just calls `fn`.
+   */
+  scope<R>(name: string, fn: () => R): R;
+  create<T2 extends string = T, R2 extends boolean = Req>(
+    defaults?: DebuggyOptions,
+  ): TypedDebuggy<T2, R2>;
+}
+
+// ---------------------------------------------------------------------------
+// Internal structures (exported for sibling modules; not part of the public API)
+// ---------------------------------------------------------------------------
+
+/** @internal */
+export type Token =
+  | { kind: "text"; text: string }
+  | { kind: "style"; codes: StyleCode[] }
+  | { kind: "result"; code: ResultCode }
+  | { kind: "meta"; code: MetaCode };
+
+/** @internal Parsed label, cached per label string. */
+export interface ParsedLabel {
+  label: string;
+  tags: string[];
+  /** Title with placeholders and style markup removed; `%%` and `<<` collapsed. */
+  title: string;
+  tokens: Token[];
+  /** Result renderers in order of appearance. */
+  results: ResultCode[];
+  hasMeta: boolean;
+  /** Result or meta placeholders only; style markup never counts. */
+  hasPlaceholders: boolean;
+  /** The label contains style markup. */
+  hasStyle: boolean;
+  needsMemory: boolean;
+}
+
+/** @internal Call site information captured at `debuggy(label)` time. */
+export interface CallSite {
+  /** Display path (relative to cwd when possible). */
+  file?: string;
+  /** Absolute path, used to read sources. */
+  absFile?: string;
+  line?: number;
+  column?: number;
+  fn?: string;
+  at?: string;
+}
+
+/** @internal How a label will be rendered. */
+export interface Plan {
+  parsed: ParsedLabel;
+  options: ResolvedOptions;
+  template?: TemplateFn;
+  layout: "template" | "custom" | "default";
+  memory: boolean;
+}
+
+/** @internal Lazily extracted source information. */
+export interface SourceInfo {
+  expression?: string;
+  variable?: string;
+}
+
+/** @internal Raw data of one log entry. */
+export interface EntryData {
+  plan: Plan;
+  site?: CallSite;
+  scope?: string;
+  status: Status;
+  via: "sync" | "promise" | "thenable";
+  /** `false` for the label-only call `debuggy(label)()`. */
+  hasValue: boolean;
+  durationMs: number;
+  result?: unknown;
+  error?: unknown;
+  memoryDeltaBytes?: number;
+  timestamp: string;
+  source?: SourceInfo;
+}
