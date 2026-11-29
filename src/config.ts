@@ -38,6 +38,8 @@ function readEnvOptions(): DebuggyOptions {
     out.format = format;
   }
 
+  if (env.DEBUGGY_FILE) out.file = env.DEBUGGY_FILE;
+
   if (env.DEBUGGY_DEPTH !== undefined && env.DEBUGGY_DEPTH !== "") {
     const depth = Number(env.DEBUGGY_DEPTH);
     if (Number.isFinite(depth) && depth >= 0) out.depth = depth;

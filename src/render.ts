@@ -1,6 +1,11 @@
 /**
  * Result renderers: table (`%t`), JSON (`%j` / `%J`), inspect (`%o` / `%O`)
  * and string (`%s`). All output stays plain text.
+ *
+ * Length limit: every piece of result text goes through `truncate()` (text) or
+ * `clipJson()` (values embedded in a JSON line) with the `maxLength` option.
+ * New output paths must use one of them. Deliberate exceptions: table rows and
+ * cells (`maxRows`, 80 characters per cell) and `logger` entries (raw values).
  */
 
 import { inspect } from "node:util";
@@ -19,6 +24,27 @@ export function truncate(text: string, max: number): string {
   if (!ENABLED) return text;
   if (max <= 0 || text.length <= max) return text;
   return `${text.slice(0, max)}… (${text.length - max} more chars)`;
+}
+
+/**
+ * Limits a value that is embedded in a JSON line. When its JSON text is longer
+ * than `max` characters, the value is replaced by the truncated text so the line
+ * stays valid JSON. `max <= 0` disables the limit. Values that cannot be
+ * serialized are returned unchanged.
+ */
+export function clipJson(
+  value: unknown,
+  max: number,
+): { value: unknown; truncated: boolean } {
+  if (!ENABLED || max <= 0) return { value, truncated: false };
+  let text: string | undefined;
+  try {
+    text = JSON.stringify(value, createSafeReplacer());
+  } catch {
+    return { value, truncated: false };
+  }
+  if (text === undefined || text.length <= max) return { value, truncated: false };
+  return { value: truncate(text, max), truncated: true };
 }
 
 /** `util.inspect` with a fixed depth (`null` = unlimited). */

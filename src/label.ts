@@ -11,7 +11,7 @@ import type { MetaCode, ParsedLabel, ResultCode, Token } from "./types.ts";
 
 const RESULT_CODES = new Set<string>(["t", "j", "J", "o", "O", "s"]);
 const META_CODES = new Set<string>([
-  "x", "v", "p", "f", "l", "n", "e", "S", "T", "g", "m", "c", "k",
+  "x", "v", "p", "f", "l", "n", "e", "S", "T", "D", "g", "m", "c", "k",
 ]);
 
 const TAG_RE = /^\[([A-Za-z0-9_.:-]+)\]/;

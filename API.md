@@ -70,7 +70,7 @@ production the call does nothing and returns `undefined`.
 | -------------------- | ----------------------------------------------------------- |
 | `[TAG]`              | leading tag blocks, used by the filter                      |
 | `%t %j %J %o %O %s`  | result renderers                                            |
-| `%x %v %p ...`       | meta placeholders (replace the layout), see the README      |
+| `%x %v %p %D ...`    | meta placeholders (replace the layout), see the README; `%D` is `YYYY-MM-DD hh:mm:ss` in local time, `%T` is ISO UTC |
 | `<codes>`            | style markup, e.g. `<hy>`, `<r>`, `<0>`                     |
 | `%%`, `<<`           | literal `%` and `<`                                         |
 
@@ -204,6 +204,39 @@ returns the root `debuggy`.
 
 See the options table in the [README](./README.md#options).
 
+### Log file (`file`)
+
+```ts
+interface LogFileOptions {
+  path: string;       // relative to process.cwd() or absolute; supports {date}
+  append?: boolean;   // default true; false truncates once per process
+  console?: boolean;  // default true; also write to stderr
+  stamp?: boolean;    // default true; prefix the first line with YYYY-MM-DD hh:mm:ss
+}
+
+// DebuggyOptions
+file?: string | false | LogFileOptions;
+```
+
+A string is shorthand for `{ path }`; `false` disables an inherited file. The
+environment variable `DEBUGGY_FILE` sets a default path. The option follows the
+usual precedence (per call > `create()` > `configure()` > environment).
+
+The file mirrors the text that goes to stderr: layouts and `ctx.write()` of
+templates, without colors. Behavior:
+
+| Aspect            | Behavior                                                                 |
+| ----------------- | ------------------------------------------------------------------------ |
+| Production        | no-op: no file is created or opened                                      |
+| `{date}`          | replaced by `YYYY-MM-DD` (local time) of the entry; a new day uses a new file |
+| Stamp             | local time of the entry, first line only; not added to `json` lines      |
+| Writes            | synchronous; one descriptor per resolved path; missing directories created |
+| Failure           | one warning on stderr; later entries only go to stderr; an entry is never lost with `console: false` |
+| `logger`          | with `logger` and no template there is no text output, so the file stays empty |
+| Internal messages | warnings and internal errors go to stderr only                           |
+
+Not included: rotation by size, retention, asynchronous streams.
+
 ### `logger` and `DebuggyEntry`
 
 ```ts
@@ -230,6 +263,10 @@ is suppressed. A template, if one applies, still runs.
 | `json`    | one JSON object per line (NDJSON)                  |
 
 A label with meta placeholders replaces the `pretty` and `compact` layouts.
+Every rendered result or error text is limited by `maxLength` (default `2000`,
+`0` = unlimited); a value in a `json` line that is longer than that becomes
+truncated text and the line gets `resultTruncated` or `errorTruncated: true`.
+`logger` entries always carry the raw value.
 `pretty` and `compact` apply the title's style markup when colors are enabled.
 `json` always emits the structured entry, never contains escape codes, and keeps
 the original `label` string. A template, when used, controls its own output.
@@ -272,6 +309,7 @@ regular import. The module is listed in `sideEffects`, so bundlers keep it.
 | `Passthrough`                     | function returned by `debuggy(label)`: `(): void` and `<V>(value: V): V` |
 | `StyleCode`                       | letters allowed inside `<...>` style markup |
 | `DebuggyOptions`, `ResolvedOptions`, `GlobalOptions` | options                |
+| `LogFileOptions`                  | `file` option (log file)                  |
 | `DebuggyEntry`                    | logger entry                              |
 
 `@en32/debuggy/types` exposes the same declarations and can also be used as the

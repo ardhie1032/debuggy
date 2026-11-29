@@ -36,13 +36,31 @@ export type StyleCode =
   | "k" | "r" | "g" | "y" | "b" | "m" | "c" | "w"
   | "K" | "R" | "G" | "Y" | "B" | "M" | "C" | "W";
 
-/** Meta placeholders: `%x %v %p %f %l %n %e %S %T %g %m %c %k`. */
+/** Meta placeholders: `%x %v %p %f %l %n %e %S %T %D %g %m %c %k`. */
 export type MetaCode =
-  | "x" | "v" | "p" | "f" | "l" | "n" | "e" | "S" | "T" | "g" | "m" | "c" | "k";
+  | "x" | "v" | "p" | "f" | "l" | "n" | "e" | "S" | "T" | "D" | "g" | "m" | "c" | "k";
 
 // ---------------------------------------------------------------------------
 // Options
 // ---------------------------------------------------------------------------
+
+/** Log file settings (`DebuggyOptions.file`). */
+export interface LogFileOptions {
+  /**
+   * File path, relative to `process.cwd()` or absolute. `{date}` is replaced by
+   * the entry date (`YYYY-MM-DD`, local time). Missing directories are created.
+   */
+  path: string;
+  /** Append to an existing file. Default `true`. `false` truncates it once per process. */
+  append?: boolean;
+  /** Also write to stderr. Default `true`. */
+  console?: boolean;
+  /**
+   * Prefix the first line of each entry with `YYYY-MM-DD hh:mm:ss` (local time).
+   * Default `true`. Never applied to `json` lines, which carry `timestamp`.
+   */
+  stamp?: boolean;
+}
 
 /** Per-call / per-instance / global options. */
 export interface DebuggyOptions {
@@ -52,7 +70,13 @@ export interface DebuggyOptions {
   thenable?: ThenableMode;
   /** Inspect depth used by `%o`. Default `2`. */
   depth?: number;
-  /** Maximum rendered result length in characters. Default `2000`. */
+  /**
+   * Maximum length in characters of each rendered result or error text, in the
+   * built-in layouts, `json` lines (an oversized value becomes truncated text
+   * and the line gets `resultTruncated` / `errorTruncated: true`) and the
+   * ready-made templates. `0` disables the limit. Default `2000`. Not applied
+   * to `%t` table rows and cells (`maxRows`) or to `logger` entries.
+   */
   maxLength?: number;
   /** Maximum number of rows rendered by `%t`. Default `50`. */
   maxRows?: number;
@@ -70,6 +94,13 @@ export interface DebuggyOptions {
   slowMs?: number;
   /** Receives every entry. When set, built-in output is suppressed. */
   logger?: (entry: DebuggyEntry) => void;
+  /**
+   * Mirrors the text output (without colors) to a file; a string is the path.
+   * `false` disables a file inherited from `create()`, `configure()` or the
+   * `DEBUGGY_FILE` environment variable. With `logger` and no template there is
+   * no text output, so nothing is written to the file.
+   */
+  file?: string | false | LogFileOptions;
   /**
    * Default template of an instance or a call: a registered name or an inline
    * function. It ranks below the template argument and below labels with
@@ -96,6 +127,7 @@ export interface ResolvedOptions {
   stack: boolean;
   slowMs?: number;
   logger?: (entry: DebuggyEntry) => void;
+  file?: string | false | LogFileOptions;
   template?: string | TemplateFn;
 }
 

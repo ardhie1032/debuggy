@@ -4,20 +4,22 @@
  */
 
 import { formatDuration } from "../format.ts";
+import { truncate } from "../render.ts";
 import type { TemplateContext } from "../types.ts";
 import { errorText, hasValue, where } from "./shared.ts";
 
 const SEPARATOR = "-".repeat(21);
 
 /**
- * The value as text: strings as-is, errors as text, anything else as JSON/inspect.
+ * The value as text (limited by `maxLength`): strings as-is, errors as text,
+ * anything else as JSON/inspect.
  * `undefined` for the label-only call `debuggy(label)()`, which has no value.
  */
 export function bodyText(ctx: TemplateContext): string | undefined {
   if (!ctx.hasResult) return undefined;
   if (!hasValue(ctx)) return "(thenable, not observed)";
   if (ctx.status === "rejected") return errorText(ctx);
-  if (typeof ctx.result === "string") return ctx.result;
+  if (typeof ctx.result === "string") return truncate(ctx.result, ctx.options.maxLength);
   return ctx.fmt.json(ctx.result);
 }
 

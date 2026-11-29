@@ -10,7 +10,8 @@ import { types } from "node:util";
 import { buildContext, buildEntry } from "./context.ts";
 import { renderEntryText } from "./format.ts";
 import { heapUsed } from "./memory.ts";
-import { ENABLED, reportInternal, writeErr } from "./runtime.ts";
+import { ENABLED, reportInternal } from "./runtime.ts";
+import { output } from "./sink.ts";
 import type { Outcome } from "./wrap.ts";
 import { wrapThenable } from "./wrap.ts";
 import type { CallSite, EntryData, Plan } from "./types.ts";
@@ -76,7 +77,10 @@ function emit(input: SettleInput, run: Run, p: Partial_): void {
       return;
     }
     if (logger) return; // logger replaces the built-in output
-    writeErr(renderEntryText(data));
+    output(plan.options, renderEntryText(data), {
+      json: plan.options.format === "json",
+      timestamp: data.timestamp,
+    });
   } catch (err) {
     reportInternal("template/renderer", err);
   }

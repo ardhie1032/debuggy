@@ -3,6 +3,7 @@
  */
 
 import { formatDuration } from "../format.ts";
+import { truncate } from "../render.ts";
 import type { TemplateContext } from "../types.ts";
 
 /** The settled value: the error for rejected entries, otherwise the result. */
@@ -32,12 +33,13 @@ export function statusText(ctx: TemplateContext): string {
   return ctx.status;
 }
 
-/** Human readable error text; includes the stack when `stack: true` is set. */
+/** Human readable error text (limited by `maxLength`); includes the stack when `stack: true` is set. */
 export function errorText(ctx: TemplateContext): string {
   const error = ctx.error;
   if (error instanceof Error) {
-    if (ctx.options.stack && error.stack) return error.stack;
-    return `${error.name}: ${error.message}`;
+    const text =
+      ctx.options.stack && error.stack ? error.stack : `${error.name}: ${error.message}`;
+    return truncate(text, ctx.options.maxLength);
   }
   return ctx.fmt.inspect(error);
 }

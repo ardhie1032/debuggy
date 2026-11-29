@@ -11,6 +11,7 @@ export type {
   DebuggyOptions,
   EnableFn,
   GlobalOptions,
+  LogFileOptions,
   OutputFormat,
   Passthrough,
   RegisteredTag,

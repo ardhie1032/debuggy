@@ -6,7 +6,8 @@
 import { tagPrefix } from "./format.ts";
 import { countOf, typeOf } from "./inspect.ts";
 import { renderInspect, renderJson, renderTable } from "./render.ts";
-import { ENABLED, writeErr } from "./runtime.ts";
+import { ENABLED } from "./runtime.ts";
+import { output } from "./sink.ts";
 import { sourceOf } from "./source.ts";
 import { applyStyle, escapeStyle, styledTitle } from "./style.ts";
 import type { DebuggyEntry, EntryData, TemplateContext } from "./types.ts";
@@ -57,7 +58,7 @@ export function buildContext(data: EntryData): TemplateContext {
     write: (...lines: string[]): void => {
       const prefix = tagPrefix(parsed.tags);
       const body = lines.join("\n");
-      writeErr(prefix ? `${prefix} ${body}` : body);
+      output(o, prefix ? `${prefix} ${body}` : body, { json: false, timestamp: data.timestamp });
     },
   } as TemplateContext;
 

@@ -7,7 +7,7 @@ import { basename } from "node:path";
 import { inspect } from "node:util";
 import { countOf, typeOf } from "./inspect.ts";
 import { formatBytes } from "./memory.ts";
-import { createSafeReplacer, renderResult, truncate } from "./render.ts";
+import { clipJson, createSafeReplacer, renderResult, truncate } from "./render.ts";
 import type { RenderOptions } from "./render.ts";
 import { ENABLED, colorEnabled } from "./runtime.ts";
 import { sourceOf } from "./source.ts";
@@ -46,6 +46,22 @@ export function formatDuration(ms: number, spaced = false): string {
   if (!ENABLED) return "";
   const sp = spaced ? " " : "";
   return ms >= 1000 ? `${(ms / 1000).toFixed(2)}${sp}s` : `${ms.toFixed(2)}${sp}ms`;
+}
+
+/**
+ * Formats an ISO timestamp as local time `YYYY-MM-DD hh:mm:ss` (24 hours, no
+ * milliseconds, independent of the system locale). Returns an empty string when
+ * `iso` is not a valid date.
+ */
+export function formatDateTime(iso: string): string {
+  if (!ENABLED) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const p2 = (n: number): string => String(n).padStart(2, "0");
+  return (
+    `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ` +
+    `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`
+  );
 }
 
 function oneLine(text: string): string {
@@ -127,6 +143,8 @@ function metaValue(code: MetaCode, data: EntryData): string {
       return data.status;
     case "T":
       return data.timestamp;
+    case "D":
+      return formatDateTime(data.timestamp);
     case "g":
       return parsed.tags.join(",");
     case "m":
@@ -225,7 +243,7 @@ function renderCompact(data: EntryData): string {
     parts.push(formatDuration(data.durationMs) + (isSlow(data) ? " SLOW" : ""));
 
     if (data.status === "rejected") {
-      parts.push(`error=${oneLine(errorText(data.error, false, o.depth))}`);
+      parts.push(`error=${truncate(oneLine(errorText(data.error, false, o.depth)), o.maxLength)}`);
     } else if (data.status !== "thenable" && o.result) {
       const text = inspect(data.result, {
         depth: o.depth,
@@ -264,9 +282,14 @@ function renderJsonLine(data: EntryData): string {
     obj.expression = src.expression;
     obj.variable = src.variable;
   }
-  if (data.status === "rejected") obj.error = data.error;
-  else if (data.hasValue && data.status !== "thenable" && o.result) {
-    obj.result = data.result;
+  if (data.status === "rejected") {
+    const clipped = clipJson(data.error, o.maxLength);
+    obj.error = clipped.value;
+    if (clipped.truncated) obj.errorTruncated = true;
+  } else if (data.hasValue && data.status !== "thenable" && o.result) {
+    const clipped = clipJson(data.result, o.maxLength);
+    obj.result = clipped.value;
+    if (clipped.truncated) obj.resultTruncated = true;
     obj.resultType = typeOf(value);
     obj.resultCount = countOf(value);
   }
