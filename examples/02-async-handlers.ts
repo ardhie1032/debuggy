@@ -9,6 +9,7 @@
  */
 
 import { debuggy } from "../src/index.ts";
+import { log } from "./_log.ts";
 
 type Handler = (id: number) => Promise<unknown>;
 
@@ -53,6 +54,6 @@ get("/nested/:id", (id) =>
 );
 
 for (const [path, handler] of routes) {
-  console.log(`--- ${path}`);
+  log(`--- ${path}`);
   await handler(1);
 }

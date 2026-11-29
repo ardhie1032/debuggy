@@ -80,6 +80,8 @@ function emit(input: SettleInput, run: Run, p: Partial_): void {
     output(plan.options, renderEntryText(data), {
       json: plan.options.format === "json",
       timestamp: data.timestamp,
+      tags: plan.parsed.tags,
+      noFile: plan.parsed.noFile,
     });
   } catch (err) {
     reportInternal("template/renderer", err);

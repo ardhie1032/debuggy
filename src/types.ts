@@ -47,8 +47,13 @@ export type MetaCode =
 /** Log file settings (`DebuggyOptions.file`). */
 export interface LogFileOptions {
   /**
-   * File path, relative to `process.cwd()` or absolute. `{date}` is replaced by
-   * the entry date (`YYYY-MM-DD`, local time). Missing directories are created.
+   * File path, relative to `process.cwd()` or absolute. Missing directories are
+   * created. Placeholders, resolved for every entry:
+   *
+   * - `{date}`: the entry date (`YYYY-MM-DD`, local time).
+   * - `{tag}`: the tag name, one file per tag. `[SQL][SLOW]` is written to both
+   *   `SQL` and `SLOW` files, an entry without tag to `default`, and characters
+   *   unsafe in file names become `_` (`HTTP:users` -> `HTTP_users`).
    */
   path: string;
   /** Append to an existing file. Default `true`. `false` truncates it once per process. */
@@ -64,6 +69,16 @@ export interface LogFileOptions {
 
 /** Per-call / per-instance / global options. */
 export interface DebuggyOptions {
+  /**
+   * Tags added to every label of an instance (`create()`) or of one call, so the
+   * labels do not need `[TAG]` blocks. Separate several tags with a comma, `|` or a
+   * space: `"HTTP|GET"`, `"API, V2"`, or pass an array. They go before the tags of
+   * the label (duplicates are dropped) and count everywhere a label tag does: the
+   * filter, the output prefix, `entry.tags` and the `{tag}` log file placeholder.
+   *
+   * Chained `create()` calls accumulate their tags. Not available in `configure()`.
+   */
+  tags?: string | readonly string[];
   /** Source reading mode. Default `"auto"` (lazy). */
   source?: SourceMode;
   /** Non-native thenable policy. Default `"skip"`. */
@@ -111,7 +126,7 @@ export interface DebuggyOptions {
 }
 
 /** Options accepted by `debuggy.configure()`. */
-export type GlobalOptions = DebuggyOptions;
+export type GlobalOptions = Omit<DebuggyOptions, "tags">;
 
 /** Options after all layers are merged. */
 export interface ResolvedOptions {
@@ -283,26 +298,36 @@ export type TagPattern<T extends string> =
   | `${string}*`
   | `-${string}*`;
 
-type Trim<S extends string> = S extends ` ${infer R}`
-  ? Trim<R>
-  : S extends `${infer R} `
-    ? Trim<R>
+type NormalizeSeparators<S extends string> = S extends `${infer A}|${infer B}`
+  ? NormalizeSeparators<`${A},${B}`>
+  : S extends `${infer A} ${infer B}`
+    ? NormalizeSeparators<`${A},${B}`>
     : S;
 
-/** Validates a comma separated filter string such as `"SQL, -POST"`. */
+type SplitList<S extends string> = S extends `${infer H},${infer R}`
+  ? H extends ""
+    ? SplitList<R>
+    : [H, ...SplitList<R>]
+  : S extends ""
+    ? []
+    : [S];
+
+/** Splits `"A|B, C"` into `["A", "B", "C"]` (comma, `|` and space separate). */
+export type SplitTags<S extends string> = SplitList<NormalizeSeparators<S>>;
+
+/** Validates a filter string such as `"SQL, -POST"` or `"SQL|HTTP:*"`. */
 export type ValidateList<
   S extends string,
   T extends string,
   Orig extends string = S,
-> = string extends S
-  ? Orig
-  : S extends `${infer Head},${infer Tail}`
-    ? Trim<Head> extends TagPattern<T>
-      ? ValidateList<Tail, T, Orig>
-      : never
-    : Trim<S> extends TagPattern<T>
-      ? Orig
-      : never;
+> = string extends S ? Orig : SplitTags<S>[number] extends TagPattern<T> ? Orig : never;
+
+/** Validates the value of the `tags` option: every tag must be a known tag. */
+export type ValidateTagList<
+  S extends string,
+  T extends string,
+  Orig extends string = S,
+> = string extends S ? Orig : SplitTags<S>[number] extends T ? Orig : never;
 
 /**
  * Function returned by `debuggy(label)`. With a value it logs and returns that
@@ -342,9 +367,15 @@ export interface TypedDebuggy<
    * and `%n`. In production it just calls `fn`.
    */
   scope<R>(name: string, fn: () => R): R;
-  create<T2 extends string = T, R2 extends boolean = Req>(
-    defaults?: DebuggyOptions,
-  ): TypedDebuggy<T2, R2>;
+  /**
+   * Returns a new function with its own defaults. With `tags`, the labels need no
+   * `[TAG]` blocks any more, so the returned function does not require them.
+   */
+  create<T2 extends string = T, R2 extends boolean = Req, S extends string = string>(
+    defaults?: Omit<DebuggyOptions, "tags"> & {
+      tags?: (S & ValidateTagList<S, T2>) | readonly (S & ValidateTagList<S, T2>)[];
+    },
+  ): TypedDebuggy<T2, string extends S ? R2 : false>;
 }
 
 // ---------------------------------------------------------------------------
@@ -362,6 +393,8 @@ export type Token =
 export interface ParsedLabel {
   label: string;
   tags: string[];
+  /** Set on copies that carry extra tags: key of the filter decision cache. */
+  cacheKey?: string;
   /** Title with placeholders and style markup removed; `%%` and `<<` collapsed. */
   title: string;
   tokens: Token[];
@@ -373,6 +406,8 @@ export interface ParsedLabel {
   /** The label contains style markup. */
   hasStyle: boolean;
   needsMemory: boolean;
+  /** The label contains `%q`: the entry is kept out of the log file. */
+  noFile: boolean;
 }
 
 /** @internal Call site information captured at `debuggy(label)` time. */

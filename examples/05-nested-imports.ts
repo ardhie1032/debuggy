@@ -13,6 +13,7 @@
  */
 
 import { debuggy } from "../src/index.ts";
+import { log } from "./_log.ts";
 import type { DebuggyEntry } from "../src/index.ts";
 import { UserRepository, UserService, route, showUsers } from "./nested/index.ts";
 
@@ -34,24 +35,24 @@ debuggy.configure({
     const good = file === expectedFile[tag];
     if (!good) mismatches++;
     const name = entry.scope ?? entry.function ?? "?";
-    console.log(
+    log(
       `${good ? "ok      " : "MISMATCH"} ${entry.title.padEnd(24)} ${entry.file}:${entry.line}  ${name}`,
     );
   },
 });
 
-console.log("--- sync");
+log("--- sync");
 new UserRepository().cached();
 new UserService().names();
 
-console.log("--- async, three layers deep");
+log("--- async, three layers deep");
 await showUsers();
 
-console.log("--- async, scoped anonymous handler");
+log("--- async, scoped anonymous handler");
 await route("/users/1");
 
-console.log("--- dynamic import");
+log("--- dynamic import");
 const { loadReport } = await import("./nested/lazy.ts");
 await loadReport();
 
-console.log(mismatches === 0 ? "\nall call sites match" : `\n${mismatches} mismatch(es)`);
+log(mismatches === 0 ? "\nall call sites match" : `\n${mismatches} mismatch(es)`);

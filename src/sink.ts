@@ -29,6 +29,10 @@ export interface SinkEntry {
   json: boolean;
   /** ISO timestamp of the entry. */
   timestamp: string;
+  /** Tags of the entry; they name the files when the path contains `{tag}`. */
+  tags: readonly string[];
+  /** The label has `%q`: write to stderr only, never to a log file. */
+  noFile?: boolean;
 }
 
 /** Open file descriptors by resolved path; `null` marks a path that failed. */
@@ -73,26 +77,58 @@ function dateOf(timestamp: string): string {
   return text.slice(0, 10);
 }
 
-/** Writes one entry to the file. Returns `false` when it could not be written. */
-function writeFile(target: FileTarget, text: string, entry: SinkEntry): boolean {
-  const path = resolve(target.path.split("{date}").join(dateOf(entry.timestamp)));
-  const fd = handleFor(path, target.append);
-  if (fd === undefined) return false;
+/** File name used for entries without any tag. */
+const DEFAULT_TAG_NAME = "default";
 
+/** Makes one tag safe to use as a file name: `HTTP:users` becomes `HTTP_users`. */
+function safeTagName(tag: string): string {
+  const name = tag.replace(/[^A-Za-z0-9_.-]/g, "_");
+  // `.` and `..` would point to a directory instead of a file.
+  return /^\.*$/.test(name) ? "_" : name;
+}
+
+/**
+ * File names for the `{tag}` placeholder: one per distinct tag, `default` when the
+ * entry has no tag.
+ */
+export function tagFileNames(tags: readonly string[]): string[] {
+  if (tags.length === 0) return [DEFAULT_TAG_NAME];
+  return [...new Set(tags.map(safeTagName))];
+}
+
+/** Resolved paths of one entry (several when `{tag}` meets a multi-tag entry). */
+function pathsOf(target: FileTarget, entry: SinkEntry): string[] {
+  const dated = target.path.split("{date}").join(dateOf(entry.timestamp));
+  if (!dated.includes("{tag}")) return [resolve(dated)];
+  const paths = tagFileNames(entry.tags).map((name) => resolve(dated.split("{tag}").join(name)));
+  return [...new Set(paths)];
+}
+
+/**
+ * Writes one entry to the file(s). Returns `false` when it could not be written
+ * anywhere; with `{tag}` it is `true` as soon as one file received the entry.
+ */
+function writeFile(target: FileTarget, text: string, entry: SinkEntry): boolean {
   let body = text.replace(ANSI_RE, "");
   if (target.stamp && !entry.json && body !== "") {
     const stamp = formatDateTime(entry.timestamp);
     if (stamp) body = `${stamp} ${body}`;
   }
   const data = Buffer.from(body.endsWith("\n") ? body : `${body}\n`, "utf8");
-  try {
-    let offset = 0;
-    while (offset < data.length) offset += writeSync(fd, data, offset);
-    return true;
-  } catch (error) {
-    fail(path, error);
-    return false;
+
+  let written = false;
+  for (const path of pathsOf(target, entry)) {
+    const fd = handleFor(path, target.append);
+    if (fd === undefined) continue;
+    try {
+      let offset = 0;
+      while (offset < data.length) offset += writeSync(fd, data, offset);
+      written = true;
+    } catch (error) {
+      fail(path, error);
+    }
   }
+  return written;
 }
 
 /**
@@ -103,7 +139,8 @@ function writeFile(target: FileTarget, text: string, entry: SinkEntry): boolean 
  */
 export function output(options: ResolvedOptions, text: string, entry: SinkEntry): void {
   if (!ENABLED) return;
-  const target = normalize(options.file);
+  // `%q` entries skip the file; stderr then always gets them, even with `console: false`.
+  const target = entry.noFile ? undefined : normalize(options.file);
   if (!target) {
     writeErr(text);
     return;

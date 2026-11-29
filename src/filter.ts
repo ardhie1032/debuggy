@@ -3,6 +3,7 @@
  * cache that is invalidated by a filter version number.
  */
 
+import { TAG_SEPARATOR_RE } from "./label.ts";
 import { ENABLED, env } from "./runtime.ts";
 import type { ParsedLabel } from "./types.ts";
 
@@ -24,7 +25,7 @@ export function toPatterns(tags: string | readonly string[] | undefined): string
   const list = typeof tags === "string" ? [tags] : tags;
   const out: string[] = [];
   for (const item of list) {
-    for (const part of String(item).split(/[\s,]+/)) {
+    for (const part of String(item).split(TAG_SEPARATOR_RE)) {
       if (part) out.push(part);
     }
   }
@@ -133,7 +134,8 @@ export function isTagActive(tag: string): boolean {
  */
 export function isTagEnabled(parsed: ParsedLabel): boolean {
   if (!ENABLED) return false;
-  const cached = decisions.get(parsed.label);
+  const key = parsed.cacheKey ?? parsed.label;
+  const cached = decisions.get(key);
   if (cached !== undefined) return cached;
 
   let ok: boolean;
@@ -146,6 +148,6 @@ export function isTagEnabled(parsed: ParsedLabel): boolean {
       compiled.matchAll ||
       parsed.tags.some((t) => compiled.include.some((r) => r.test(t)));
   }
-  decisions.set(parsed.label, ok);
+  decisions.set(key, ok);
   return ok;
 }

@@ -6,6 +6,7 @@
  */
 
 import { debuggy } from "../src/index.ts";
+import { log } from "./_log.ts";
 import type { DebuggyEntry } from "../src/index.ts";
 
 const query = <T>(value: T): Promise<T> =>
@@ -19,7 +20,7 @@ await debuggy("[SQL] visible")(query(1));
 await debuggy("[HTTP:users] visible")(query(2));
 await debuggy("[HTTP:health] hidden by exclusion")(query(3));
 await debuggy("[CACHE] hidden, tag not enabled")(query(4));
-console.log("SQL active?", debuggy.enabled("SQL"), "| CACHE active?", debuggy.enabled("CACHE"));
+log("SQL active?", debuggy.enabled("SQL"), "| CACHE active?", debuggy.enabled("CACHE"));
 
 // --- Registered template --------------------------------------------------
 // A template receives a context and writes its own output.
@@ -50,7 +51,7 @@ await collecting("[SQL] collected %n")(query(["alice", "bob"]));
 await debuggy.scope("GET /report", () => collecting("[SQL] collected in scope")(query(42)));
 
 for (const e of entries) {
-  console.log(
+  log(
     JSON.stringify({
       title: e.title,
       at: `${e.file}:${e.line}`,

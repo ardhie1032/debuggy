@@ -12,6 +12,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { debuggy } from "../src/index.ts";
+import { log } from "./_log.ts";
 import { Classic } from "../src/templates/index.ts";
 
 const DIR = "logs";
@@ -53,5 +54,5 @@ nd("[API] request")({ path: "/users" });
 // Show what was written (only exists in development mode).
 for (const name of ["debug.log", "own.log", "entries.ndjson"]) {
   const file = `${DIR}/${name}`;
-  if (existsSync(file)) console.log(`\n--- ${file}\n${readFileSync(file, "utf8")}`);
+  if (existsSync(file)) log(`\n--- ${file}\n${readFileSync(file, "utf8")}`);
 }

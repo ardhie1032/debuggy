@@ -5,7 +5,7 @@
  * recognized in the title part (after the leading tags).
  */
 
-import { ENABLED } from "./runtime.ts";
+import { ENABLED, warnOnce } from "./runtime.ts";
 import { matchStyle } from "./style.ts";
 import type { MetaCode, ParsedLabel, ResultCode, Token } from "./types.ts";
 
@@ -15,6 +15,10 @@ const META_CODES = new Set<string>([
 ]);
 
 const TAG_RE = /^\[([A-Za-z0-9_.:-]+)\]/;
+const TAG_NAME_RE = /^[A-Za-z0-9_.:-]+$/;
+
+/** Separators accepted between tags in the `tags` option and in filters. */
+export const TAG_SEPARATOR_RE = /[\s,|]+/;
 const CACHE_LIMIT = 1000;
 
 const cache = new Map<string, ParsedLabel>();
@@ -29,11 +33,19 @@ const EMPTY: ParsedLabel = {
   hasPlaceholders: false,
   hasStyle: false,
   needsMemory: false,
+  noFile: false,
 };
 
-/** Splits the title part into text, style and placeholder tokens. */
-function tokenize(rest: string): Token[] {
+/** Marker placeholder: the entry is not written to the log file. */
+const NO_FILE_CODE = "q";
+
+/**
+ * Splits the title part into text, style and placeholder tokens. `%q` is a marker
+ * and produces no token, so it never counts as a placeholder (`noFile` is set).
+ */
+function tokenize(rest: string): { tokens: Token[]; noFile: boolean } {
   const tokens: Token[] = [];
+  let noFile = false;
   let text = "";
   const flush = (): void => {
     if (text) tokens.push({ kind: "text", text });
@@ -66,6 +78,10 @@ function tokenize(rest: string): Token[] {
     if (next === "%") {
       text += "%";
       i++;
+    } else if (next === NO_FILE_CODE) {
+      flush();
+      noFile = true;
+      i++;
     } else if (RESULT_CODES.has(next)) {
       flush();
       tokens.push({ kind: "result", code: next as ResultCode });
@@ -80,7 +96,7 @@ function tokenize(rest: string): Token[] {
     }
   }
   flush();
-  return tokens;
+  return { tokens, noFile };
 }
 
 /** Parses (and caches) a label. */
@@ -101,7 +117,7 @@ export function parseLabel(label: string): ParsedLabel {
   }
   rest = rest.replace(/^\s+/, "");
 
-  const tokens = tokenize(rest);
+  const { tokens, noFile } = tokenize(rest);
   const results: ResultCode[] = [];
   let hasMeta = false;
   let hasStyle = false;
@@ -131,9 +147,58 @@ export function parseLabel(label: string): ParsedLabel {
     hasPlaceholders: results.length > 0 || hasMeta,
     hasStyle,
     needsMemory,
+    noFile,
   };
 
   if (cache.size >= CACHE_LIMIT) cache.clear();
   cache.set(key, parsed);
   return parsed;
+}
+
+/**
+ * Normalizes the `tags` option: `"HTTP|GET"`, `"API, V2"` or an array of such
+ * strings become a list of distinct tags. Invalid tags are ignored with one warning.
+ */
+export function parseTagList(input: string | readonly string[] | undefined): string[] {
+  if (!ENABLED || input === undefined) return [];
+  const list = typeof input === "string" ? [input] : input;
+  const out: string[] = [];
+  for (const item of list) {
+    for (const part of String(item).split(TAG_SEPARATOR_RE)) {
+      if (!part) continue;
+      if (!TAG_NAME_RE.test(part)) {
+        warnOnce(`tag:${part}`, `ignoring invalid tag "${part}" in the tags option`);
+        continue;
+      }
+      if (!out.includes(part)) out.push(part);
+    }
+  }
+  return out;
+}
+
+/** `base` followed by the tags of `extra` that are not in `base` yet. */
+export function mergeTags(base: readonly string[], extra: readonly string[]): string[] {
+  if (extra.length === 0) return [...base];
+  const out = [...base];
+  for (const tag of extra) if (!out.includes(tag)) out.push(tag);
+  return out;
+}
+
+const derivedCache = new Map<string, ParsedLabel>();
+
+/**
+ * Returns `parsed` with `tags` placed before its own tags (the tags of a
+ * `create()` instance or of a call). The shared label cache is never mutated:
+ * the result is a copy with its own `cacheKey` for the filter decision cache.
+ */
+export function withTags(parsed: ParsedLabel, tags: readonly string[]): ParsedLabel {
+  if (!ENABLED || tags.length === 0) return parsed;
+  const merged = mergeTags(tags, parsed.tags);
+  const key = `${merged.join(",")}\u0001${parsed.label}`;
+  const hit = derivedCache.get(key);
+  if (hit) return hit;
+  const derived: ParsedLabel = { ...parsed, tags: merged, cacheKey: key };
+  if (derivedCache.size >= CACHE_LIMIT) derivedCache.clear();
+  derivedCache.set(key, derived);
+  return derived;
 }

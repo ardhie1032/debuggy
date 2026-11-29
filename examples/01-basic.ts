@@ -9,6 +9,7 @@
  */
 
 import { debuggy } from "../src/index.ts";
+import { log } from "./_log.ts";
 
 interface User {
   id: number;
@@ -36,7 +37,7 @@ async function main(): Promise<void> {
   try {
     await debuggy("[SQL] broken query")(failing());
   } catch (error) {
-    console.log("caught:", (error as Error).message);
+    log("caught:", (error as Error).message);
   }
 
   // 4. Custom layout with meta placeholders (replaces the default tree).
@@ -46,7 +47,7 @@ async function main(): Promise<void> {
   // 5. Expression and variable extraction: %x and %v read the call site source.
   const first = debuggy("[DEBUG] %v = %x")(list[0]);
 
-  console.log({ total, first });
+  log({ total, first });
 }
 
 await main();

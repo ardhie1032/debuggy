@@ -11,6 +11,7 @@
  */
 
 import { debuggy } from "../src/index.ts";
+import { log } from "./_log.ts";
 import {
   ErrorsOnly,
   Expression,
@@ -33,40 +34,40 @@ const users = [
 
 async function main(): Promise<void> {
   // A template is the second argument of debuggy(); the label keeps the tags.
-  console.log("--- Minimal");
+  log("--- Minimal");
   await debuggy("[SQL] users", Minimal)(wait(users));
 
-  console.log("--- Timing (slowMs = 5)");
+  log("--- Timing (slowMs = 5)");
   await debuggy("[SQL] users", Timing, { slowMs: 5 })(wait(users, 20));
   await debuggy("[SQL] users", Timing, { slowMs: 500 })(wait(users, 1));
 
-  console.log("--- Table");
+  log("--- Table");
   await debuggy("[SQL] users", Table)(wait(users));
 
-  console.log("--- Json");
+  log("--- Json");
   await debuggy("[API] payload", Json)(wait({ id: 10n, nested: { ok: true } }));
 
-  console.log("--- Location");
+  log("--- Location");
   await debuggy("[SQL] users", Location)(wait(users));
 
-  console.log("--- Expression");
+  log("--- Expression");
   const total = await debuggy("[MATH] total", Expression)(wait(users.length * 10));
-  console.log("returned:", total);
+  log("returned:", total);
 
-  console.log("--- ErrorsOnly: silent when it resolves, loud when it rejects");
+  log("--- ErrorsOnly: silent when it resolves, loud when it rejects");
   await debuggy("[SQL] fine", ErrorsOnly)(wait(1));
   await debuggy("[SQL] boom", ErrorsOnly, { stack: false })(
     Promise.reject(new Error("connection refused")),
   ).catch(() => undefined);
 
-  console.log("--- compose(Minimal, ErrorsOnly)");
+  log("--- compose(Minimal, ErrorsOnly)");
   await debuggy("[SQL] composed ok", compose(Minimal, ErrorsOnly))(wait(1));
   await debuggy("[SQL] composed failing", compose(Minimal, ErrorsOnly))(
     Promise.reject(new Error("deadlock detected")),
   ).catch(() => undefined);
 
   // Register everything by name, then refer to a template with a string.
-  console.log("--- registered by name");
+  log("--- registered by name");
   for (const [name, template] of Object.entries(templates)) debuggy.template.add(name, template);
   await debuggy("[SQL] by name", "table")(wait(users));
 

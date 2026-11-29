@@ -76,5 +76,7 @@ export function resolveOptions(
   assignDefined(out, globalOptions);
   assignDefined(out, instanceDefaults);
   assignDefined(out, callOptions);
+  // `tags` is not a rendering option: it is merged into the label tags by `debuggy`.
+  delete (out as { tags?: unknown }).tags;
   return out;
 }

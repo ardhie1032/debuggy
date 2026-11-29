@@ -21,7 +21,7 @@ import {
   setFilter,
   toPatterns,
 } from "./filter.ts";
-import { parseLabel } from "./label.ts";
+import { mergeTags, parseLabel, parseTagList, withTags } from "./label.ts";
 import { heapUsed } from "./memory.ts";
 import { ENABLED, identity } from "./runtime.ts";
 import { settle } from "./settle.ts";
@@ -79,20 +79,25 @@ const shared = {
  * Builds a debuggy function. The returned function passes *itself* to
  * `captureCallSite`, so the reported position stays correct for any instance.
  */
-function build(defaults: DebuggyOptions | undefined): unknown {
+function build(defaults: DebuggyOptions | undefined, baseTags: readonly string[]): unknown {
   const instance = (
     label: string,
     a?: string | TemplateFn | DebuggyOptions,
     b?: DebuggyOptions,
   ) => {
     if (!ENABLED) return identity; // guard: mode
-    const parsed = parseLabel(label);
-    if (!isTagEnabled(parsed)) return identity; // guard: tag filter, before stack/timer
-
     const [tpl, callOptions] =
       typeof a === "string" || typeof a === "function"
         ? ([a, b] as const)
         : ([undefined, a] as const);
+
+    // Effective tags: `create({ tags })` + `{ tags }` of this call + tags of the label.
+    let parsed = parseLabel(label);
+    const callTags = callOptions?.tags === undefined ? [] : parseTagList(callOptions.tags);
+    const tags = callTags.length > 0 ? mergeTags(baseTags, callTags) : baseTags;
+    if (tags.length > 0) parsed = withTags(parsed, tags);
+    if (!isTagEnabled(parsed)) return identity; // guard: tag filter, before stack/timer
+
     const plan = resolvePlan(parsed, tpl, defaults, callOptions);
 
     // Capture first: the first stack access can be slow (source maps), and that
@@ -118,10 +123,12 @@ function build(defaults: DebuggyOptions | undefined): unknown {
   return Object.assign(instance, shared, {
     create(more?: DebuggyOptions): unknown {
       if (!ENABLED) return debuggy;
-      return build(assignDefined({ ...defaults }, more));
+      // `tags` accumulate through chained `create()` calls; other options override.
+      const { tags, ...rest } = more ?? {};
+      return build(assignDefined({ ...defaults }, rest), mergeTags(baseTags, parseTagList(tags)));
     },
   });
 }
 
 /** The default `debuggy` instance. */
-export const debuggy = build(undefined) as TypedDebuggy<RegisteredTag, RequireTagDefault>;
+export const debuggy = build(undefined, []) as TypedDebuggy<RegisteredTag, RequireTagDefault>;

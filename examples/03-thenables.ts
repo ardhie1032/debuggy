@@ -12,6 +12,7 @@
  */
 
 import { debuggy } from "../src/index.ts";
+import { log } from "./_log.ts";
 
 class LazyQuery implements PromiseLike<string[]> {
   executions = 0;
@@ -32,16 +33,16 @@ class LazyQuery implements PromiseLike<string[]> {
 // skip: nothing is executed by debuggy, only reported.
 const skipped = new LazyQuery();
 debuggy("[SQL] skip")(skipped);
-console.log("skip executions:", skipped.executions); // 0
+log("skip executions:", skipped.executions); // 0
 
 // wrap: the consumer's await triggers the single execution that gets logged.
 const wrapped = new LazyQuery();
 const rows = await debuggy("[SQL] wrap %t", { thenable: "wrap" })(wrapped.where("id > 1"));
-console.log("wrap rows:", rows, "executions:", wrapped.executions); // 1
+log("wrap rows:", rows, "executions:", wrapped.executions); // 1
 
 // observe: debuggy runs the query once; awaiting it again runs it a second time.
 const observed = new LazyQuery();
 debuggy("[SQL] observe", { thenable: "observe" })(observed);
-console.log("observe executions after logging:", observed.executions); // 1
+log("observe executions after logging:", observed.executions); // 1
 await observed; // your own await executes it again
-console.log("observe executions after your await:", observed.executions); // 2
+log("observe executions after your await:", observed.executions); // 2

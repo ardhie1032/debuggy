@@ -103,6 +103,15 @@ debuggy("[JOB] %D start %n")();
 // [JOB] 2026-11-29 15:03:12 start nightlySync
 ```
 
+`%q` is a marker: it prints nothing and keeps the entry **out of the log file**
+(see [Log file](#log-file)). The terminal and `logger` still receive it. It can
+stand anywhere in the title, never counts as a placeholder (so the layout and the
+template do not change) and can be escaped as `%%q`.
+
+```ts
+debuggy("[SQL] users %q")(rows); // terminal only, not written to the log file
+```
+
 ## Scopes
 
 The enclosing function (`%n`) is read from the stack. Anonymous functions, such
@@ -240,6 +249,31 @@ export const idbg = debuggy.create<DebugTag, true>({ template: Label });
 idbg("[APP] Hello world")();   // [APP] Hello world  src/main.ts:12:3
 ```
 
+## Tags per instance or call
+
+The `tags` option adds tags to every label of an instance, so the labels do not
+need `[TAG]` blocks:
+
+```ts
+const sql = debuggy.create({ tags: "SQL" });
+const http = debuggy.create({ tags: "HTTP|GET" });   // or "HTTP, GET" or ["HTTP", "GET"]
+
+sql("users")(query());          // same as debuggy("[SQL] users")(query())
+http("show")(handler());        // same as debuggy("[HTTP][GET] show")(handler())
+debuggy("save", { tags: "AUDIT" })(write());   // one call
+```
+
+- Several tags are separated by a comma, `|` or a space; arrays work too. A tag may
+  only contain `A-Z a-z 0-9 _ . : -`; anything else is ignored with one warning.
+- The effective tags are the tags of the instance, then of the call, then of the
+  label, without duplicates. They are used by the filter, the output prefix,
+  `entry.tags` / `ctx.tags` and the `{tag}` log file placeholder.
+- Chained `create()` calls accumulate their tags:
+  `debuggy.create({ tags: "DB" }).create({ tags: "SLOW" })` logs `[DB][SLOW]`.
+- `tags` is not available in `configure()` (a tag on every entry would be useless).
+- With `requireTag` (see [Compile-time tag validation](#compile-time-tag-validation-optional)),
+  `create({ tags })` returns a function whose labels need no tag.
+
 ## Tag filter
 
 ```ts
@@ -250,7 +284,8 @@ debuggy.disable();                   // nothing
 debuggy.reset();                     // back to the DEBUGGY env value
 ```
 
-Patterns are case-insensitive, support `*` wildcards (`HTTP:*`) and `-` exclusions
+Patterns are separated by a comma, `|` or whitespace (`"SQL|POST"`), are
+case-insensitive, and support `*` wildcards (`HTTP:*`) and `-` exclusions
 (which always win). Untagged labels are printed only when the filter contains `*`
 (the default when `DEBUGGY` is unset).
 
@@ -334,7 +369,7 @@ debuggy("[HOT] loop", { file: false })(value);                            // off
 
 | `file` field | Default | Description                                                         |
 | ------------ | ------- | ------------------------------------------------------------------- |
-| `path`       | —       | Relative to `process.cwd()` or absolute. `{date}` becomes `YYYY-MM-DD` (local time) |
+| `path`       | —       | Relative to `process.cwd()` or absolute. `{date}` becomes `YYYY-MM-DD` (local time), `{tag}` the tag name, see [One file per tag](#one-file-per-tag) |
 | `append`     | `true`  | `false` truncates the file once per process                         |
 | `console`    | `true`  | Also write to stderr; `false` writes to the file only               |
 | `stamp`      | `true`  | Prefix the first line of each entry with `YYYY-MM-DD hh:mm:ss`      |
@@ -361,6 +396,62 @@ A string is shorthand for `{ path }`. `file: false` disables a file inherited fr
   of version control.
 - Several processes can append to the same file; short entries are safe, very large
   ones may interleave.
+- A `%q` in the label keeps that entry out of the file (stderr still gets it, even
+  with `console: false`). `{ file: false }` does the same for one call.
+
+### One file per tag
+
+Put `{tag}` in the path and every tag gets its own file. Three ways, from the
+simplest to the most automatic:
+
+```ts
+// 1. One instance per file (works without {tag}); the tag is written in the label
+const sql = debuggy.create({ file: "logs/SQL.log" });
+const http = debuggy.create({ file: "logs/HTTP.log" });
+
+sql("[SQL] users")(query());
+http("[HTTP] show")(handler());
+
+// 2. Tags declared once per instance, so the labels need no tag
+const sql2 = debuggy.create({ tags: "SQL", file: "logs/SQL.log" });
+const http2 = debuggy.create({ tags: "HTTP|GET", file: "logs/HTTP.log" });
+
+sql2("users")(query());
+http2("show")(handler());
+
+// 3. Automatic routing with {tag} (recommended)
+debuggy.configure({ file: "logs/{tag}-{date}.log" });
+const sql3 = debuggy.create({ tags: "SQL" });
+
+sql3("users")(query());         // logs/SQL-2026-11-29.log
+sql3("users %q")(query());      // terminal only
+```
+
+With `{tag}`:
+
+- An entry is written to one file per tag: `[SQL][SLOW]` goes to `SQL` and `SLOW`
+  files. It is printed to stderr only once.
+- An entry without tag goes to `default` (`logs/default.log`).
+- Characters that are unsafe in file names become `_`: `HTTP:users` is written to
+  `HTTP_users.log`. A tag made only of dots (`.`, `..`) becomes `_`.
+- `{tag}` and `{date}` are resolved separately for each entry, in any order and
+  also in directory names:
+
+| `path`                   | `[SQL]` on 2026-11-29       | `[HTTP:users]` on 2026-11-30      |
+| ------------------------ | --------------------------- | --------------------------------- |
+| `logs/{tag}.log`         | `logs/SQL.log`              | `logs/HTTP_users.log`             |
+| `logs/{tag}-{date}.log`  | `logs/SQL-2026-11-29.log`   | `logs/HTTP_users-2026-11-30.log`  |
+| `logs/{date}/{tag}.log`  | `logs/2026-11-29/SQL.log`   | `logs/2026-11-30/HTTP_users.log`  |
+
+`logs/{tag}-{date}.log` gives every tag its own file per day. Use
+`logs/{date}/{tag}.log` to archive or delete a whole day at once.
+
+- `HTTP:users` and `HTTP_users` share one file, and on case-insensitive file
+  systems so do `SQL` and `sql`.
+- A path without `{tag}` keeps writing one file per entry, as before.
+- `SLOW` from `slowMs` or the `Timing` template is a marker, not a tag: only a
+  `[SLOW]` written as a tag creates a `SLOW` file.
+- `DEBUGGY_FILE` accepts `{tag}` and `{date}` as well.
 
 ## Options
 
@@ -379,6 +470,7 @@ A string is shorthand for `{ path }`. `file: false` disables a file inherited fr
 | `slowMs`    | —          | Mark entries slower than this as `(SLOW)`               |
 | `logger`    | —          | Receives every `DebuggyEntry`; suppresses built-in output |
 | `file`      | —          | Mirror text output to a file, see [Log file](#log-file)   |
+| `tags`      | —          | Tags added to every label (`create()` or one call), see [Tags per instance or call](#tags-per-instance-or-call) |
 | `template`  | —          | Default template of the instance or call: registered name or inline function |
 
 Precedence: per call > `create()` defaults > `configure()` > environment > built-in.
@@ -479,6 +571,7 @@ Runnable examples are in [`examples/`](./examples) (they import from the relativ
 | [`08-global.ts`](./examples/08-global.ts)                     | `@en32/debuggy/global` |
 | [`09-instances-and-label-only.ts`](./examples/09-instances-and-label-only.ts) | `create({ template })`, label-only calls, `Label` |
 | [`10-log-file.ts`](./examples/10-log-file.ts)                 | `file` option, `{date}`, `console: false`, NDJSON file, `%D` |
+| [`11-log-per-tag.ts`](./examples/11-log-per-tag.ts)           | `tags` option, `{tag}` log files, `%q`                   |
 
 ```bash
 DEBUGGY='*' bun examples/02-async-handlers.ts

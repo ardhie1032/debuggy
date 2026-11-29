@@ -58,7 +58,12 @@ export function buildContext(data: EntryData): TemplateContext {
     write: (...lines: string[]): void => {
       const prefix = tagPrefix(parsed.tags);
       const body = lines.join("\n");
-      output(o, prefix ? `${prefix} ${body}` : body, { json: false, timestamp: data.timestamp });
+      output(o, prefix ? `${prefix} ${body}` : body, {
+        json: false,
+        timestamp: data.timestamp,
+        tags: parsed.tags,
+        noFile: parsed.noFile,
+      });
     },
   } as TemplateContext;
 

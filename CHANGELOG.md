@@ -22,6 +22,24 @@ the project adheres to [Semantic Versioning](https://semver.org/).
   unchanged (ISO, UTC).
 - `LogFileOptions` type export.
 - Example `examples/10-log-file.ts`.
+- `{tag}` in the `file` path: one log file per tag. `[SQL][SLOW]` is written to
+  `SQL` and `SLOW` files (stderr only once), an entry without tag to `default`, and
+  characters that are unsafe in file names become `_` (`HTTP:users` is
+  `HTTP_users`). It combines with `{date}` in any order (`logs/{tag}-{date}.log`,
+  `logs/{date}/{tag}.log`). Without `{tag}` nothing changes.
+- `tags` option (`DebuggyOptions`) for `create()` and single calls: adds tags to
+  every label so labels need no `[TAG]` blocks (`debuggy.create({ tags: "SQL" })`).
+  Several tags are separated by a comma, `|` or a space, or passed as an array.
+  Effective tags are the instance tags, the call tags and the label tags, without
+  duplicates; they feed the filter, the output prefix, `entry.tags` / `ctx.tags`
+  and `{tag}`. Chained `create()` calls accumulate tags. Not available in
+  `configure()`. `create({ tags })` returns a function that does not require tags
+  in its labels, and with union tags every value is type-checked.
+- `%q` label marker: the entry is not written to the log file. The terminal,
+  `logger` and templates are unaffected, it never counts as a placeholder, and
+  `%%q` is a literal `%q`.
+- `ValidateTagList` and `SplitTags` type exports.
+- Example `examples/11-log-per-tag.ts`.
 
 ### Changed
 
@@ -36,6 +54,9 @@ the project adheres to [Semantic Versioning](https://semver.org/).
     (`ErrorsOnly`, `Classic` family), are truncated.
   - Set `maxLength: 0` to disable the limit. `%t` rows and cells and `logger`
     entries are unchanged.
+- `debuggy.enable()` and `enable.add()` also accept `|` as a separator
+  (`"SQL|HTTP"`), and their literal type validation (`ValidateList`) splits on
+  commas, `|` and spaces. `GlobalOptions` no longer includes `tags`.
 
 ## [3.1.0]
 
